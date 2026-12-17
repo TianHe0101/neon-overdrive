@@ -589,6 +589,7 @@
     <div class="top-controls">
         <button id="autoAimBtn" class="icon-btn active" type="button" title="切换自动瞄准/鼠标瞄准">🎯 自动: 开</button>
         <button id="muteBtn" class="icon-btn active" type="button" title="开启/关闭音效">🔊 音效: 开</button>
+        <button id="pauseBtn" class="icon-btn" type="button" title="暂停游戏（P / Esc）" style="display: none;">⏸ 暂停</button>
     </div>
 
     <!-- 战斗 HUD -->
@@ -656,10 +657,19 @@
             <button id="startBtn" class="neon-btn" type="button">开始作战</button>
             <div class="high-score-tag">历史最高分: <span id="highScoreVal">0</span></div>
             <div class="controls-hint">
-                电脑端：<strong>WASD / 方向键</strong> 移动，<strong>鼠标</strong> 瞄准（可切自动），<strong>空格 / 右键</strong> 冲刺<br>
-                移动端：左下角 <strong>虚拟摇杆</strong> 移动，右下角 <strong>冲刺</strong> 闪避<br>
+                电脑端：<strong>WASD / 方向键</strong> 移动，<strong>鼠标</strong> 瞄准（可切自动），<strong>空格 / 右键</strong> 冲刺，按 <strong>P / Esc</strong> 暂停<br>
+                移动端：左下角 <strong>虚拟摇杆</strong> 移动，右下角 <strong>冲刺</strong> 闪避，点右上角 <strong>暂停</strong><br>
                 目标：存活至 <strong>01:00</strong> 并击败首领 <strong>虚空无畏舰</strong>
             </div>
+        </div>
+    </div>
+
+    <!-- 暂停菜单 -->
+    <div id="pauseOverlay" class="overlay">
+        <div class="glass-panel">
+            <div class="levelup-title">⏸ 作战已暂停</div>
+            <div class="game-subtitle" style="margin-bottom: 10px;">战场时间与敌人行动均已停止</div>
+            <button id="resumeBtn" class="neon-btn" type="button">继续作战</button>
         </div>
     </div>
 
@@ -859,7 +869,7 @@
             /* =================================================================
                5. 游戏状态与数据结构
                ================================================================= */
-            const STATE = { MENU: 0, PLAYING: 1, LEVELUP: 2, VICTORY: 3, GAMEOVER: 4 };
+            const STATE = { MENU: 0, PLAYING: 1, LEVELUP: 2, VICTORY: 3, GAMEOVER: 4, PAUSED: 5 };
             let gameState = STATE.MENU;
             let endlessMode = false;
             let autoAim = true;
@@ -996,6 +1006,7 @@
 
             const hudEl = document.getElementById('hud');
             const startOverlay = document.getElementById('startOverlay');
+            const pauseOverlay = document.getElementById('pauseOverlay');
             const levelUpOverlay = document.getElementById('levelUpOverlay');
             const victoryOverlay = document.getElementById('victoryOverlay');
             const gameOverOverlay = document.getElementById('gameOverOverlay');
@@ -1003,6 +1014,7 @@
             const highScoreVal = document.getElementById('highScoreVal');
             const autoAimBtn = document.getElementById('autoAimBtn');
             const muteBtn = document.getElementById('muteBtn');
+            const pauseBtn = document.getElementById('pauseBtn');
             const mobileControls = document.getElementById('mobileControls');
             const desktopDashHud = document.getElementById('desktopDashHud');
 
@@ -1019,6 +1031,12 @@
 
             window.addEventListener('keydown', (e) => {
                 keys[e.code] = true;
+                if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat &&
+                    (gameState === STATE.PLAYING || gameState === STATE.PAUSED)) {
+                    e.preventDefault();
+                    togglePause();
+                    return;
+                }
                 if (e.code === 'Space' && gameState === STATE.PLAYING) {
                     e.preventDefault();
                     tryDash();
@@ -1121,6 +1139,9 @@
                 muteBtn.textContent = audio.muted ? '🔇 音效: 关' : '🔊 音效: 开';
             });
 
+            pauseBtn.addEventListener('click', togglePause);
+            document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+
             document.getElementById('startBtn').addEventListener('click', startGame);
             document.getElementById('restartBtn').addEventListener('click', startGame);
             document.getElementById('vicRestartBtn').addEventListener('click', startGame);
@@ -1131,10 +1152,12 @@
                 hudEl.style.display = 'block';
                 gameState = STATE.PLAYING;
                 lastTime = performance.now();
+                syncPauseButton();
             });
 
             function hideOverlays() {
                 startOverlay.classList.remove('active');
+                pauseOverlay.classList.remove('active');
                 levelUpOverlay.classList.remove('active');
                 victoryOverlay.classList.remove('active');
                 gameOverOverlay.classList.remove('active');
@@ -1208,6 +1231,38 @@
                 hudEl.style.display = 'block';
                 gameState = STATE.PLAYING;
                 lastTime = performance.now();
+                syncPauseButton();
+            }
+
+            function syncPauseButton() {
+                const isPauseAvailable = gameState === STATE.PLAYING || gameState === STATE.PAUSED;
+                pauseBtn.style.display = isPauseAvailable ? 'inline-flex' : 'none';
+                pauseBtn.textContent = gameState === STATE.PAUSED ? '▶️ 继续' : '⏸ 暂停';
+                pauseBtn.title = gameState === STATE.PAUSED ? '继续游戏（P / Esc）' : '暂停游戏（P / Esc）';
+            }
+
+            function togglePause() {
+                if (gameState === STATE.PLAYING) {
+                    gameState = STATE.PAUSED;
+                    pauseOverlay.classList.add('active');
+                    Object.keys(keys).forEach((code) => { keys[code] = false; });
+                    joyActive = false;
+                    joyId = null;
+                    joyVec.x = 0;
+                    joyVec.y = 0;
+                    joystickKnob.style.transform = 'translate(0px, 0px)';
+                    syncPauseButton();
+                } else if (gameState === STATE.PAUSED) {
+                    resumeGame();
+                }
+            }
+
+            function resumeGame() {
+                if (gameState !== STATE.PAUSED) return;
+                pauseOverlay.classList.remove('active');
+                gameState = STATE.PLAYING;
+                lastTime = performance.now();
+                syncPauseButton();
             }
 
             /* =================================================================
@@ -1396,6 +1451,7 @@
 
             function openLevelUpModal() {
                 gameState = STATE.LEVELUP;
+                syncPauseButton();
                 audio.playLevelUp();
                 triggerFlash('rgba(255, 230, 0, 0.68)', 0.6);
 
@@ -1427,6 +1483,7 @@
                         levelUpOverlay.classList.remove('active');
                         gameState = STATE.PLAYING;
                         lastTime = performance.now();
+                        syncPauseButton();
                     });
                     cardsGrid.appendChild(card);
                 });
@@ -1436,6 +1493,7 @@
 
             function openVictoryModal() {
                 gameState = STATE.VICTORY;
+                syncPauseButton();
                 document.getElementById('vicScore').textContent = score.toLocaleString();
                 document.getElementById('vicTime').textContent = formatTime(elapsedTime);
                 document.getElementById('vicKills').textContent = String(kills);
@@ -1445,6 +1503,7 @@
 
             function openGameOverModal() {
                 gameState = STATE.GAMEOVER;
+                syncPauseButton();
                 document.getElementById('goScore').textContent = score.toLocaleString();
                 document.getElementById('goTime').textContent = formatTime(elapsedTime);
                 document.getElementById('goKills').textContent = String(kills);
